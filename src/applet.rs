@@ -93,7 +93,6 @@ pub struct PrivacyIndicator {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Tick,
     RecTick(Instant),
     ScreenShareAdd(PwId, String),
     MicrophoneAdd(PwId, String),
@@ -284,17 +283,6 @@ impl Application for PrivacyIndicator {
     #[allow(clippy::too_many_lines)]
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         match message {
-            Message::Tick => {
-                self.shared = Shared {
-                    microphone: !self.microphones.is_empty(),
-                    screenshare: !self.screenshares.is_empty(),
-                    camera: self
-                        .camera_shares
-                        .values()
-                        .fold(0, |acc, CameraShares { shares, min }| acc + shares - min)
-                        > 0,
-                };
-            }
             Message::CameraPrevious(cameras) => {
                 self.camera_shares = cameras;
                 self.refresh_camera_procs();
@@ -423,10 +411,17 @@ impl Application for PrivacyIndicator {
             Message::Config(config) => self.config = config,
         }
 
-        if self.popup.is_some()
-            && self.microphones.is_empty()
-            && self.screenshares.is_empty()
-            && self.camera_shares.values().all(|cs| cs.shares <= 0)
+        self.shared = Shared {
+            microphone: !self.microphones.is_empty(),
+            screenshare: !self.screenshares.is_empty(),
+            camera: self
+                .camera_shares
+                .values()
+                .fold(0, |acc, CameraShares { shares, min }| acc + shares - min)
+                > 0,
+        };
+
+        if !(self.shared.microphone || self.shared.screenshare || self.shared.camera)
             && let Some(id) = self.popup.take()
         {
             return destroy_popup(id).apply(surface_task);
@@ -444,9 +439,7 @@ impl Application for PrivacyIndicator {
         } else {
             Subscription::none()
         };
-        let tick = cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick);
-
-        Subscription::batch([pw_shares, camera_shares, config, timeline, tick])
+        Subscription::batch([pw_shares, camera_shares, config, timeline])
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
@@ -633,7 +626,6 @@ mod tests {
         assert!(!app.should_animate());
 
         drop(app.update(Message::MicrophoneAdd(1, "Microphone".to_string())));
-        drop(app.update(Message::Tick));
         assert!(app.should_animate());
 
         app.config.animated = false;
@@ -641,7 +633,6 @@ mod tests {
 
         app.config.animated = true;
         drop(app.update(Message::PipeWireNodeRemove(1)));
-        drop(app.update(Message::Tick));
         assert!(!app.should_animate());
     }
 }
